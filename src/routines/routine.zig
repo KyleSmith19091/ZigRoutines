@@ -3,7 +3,10 @@ const context = @import("context.zig");
 
 // config
 pub const DEFAULT_MAX_ROUTINES = 10;
-pub const DEFAULT_STACK_SIZE = 2 * 1024; // 2kB
+pub const DEFAULT_STACK_SIZE = 128 * 1024; // 128kB
+// Note: routines run real code (including std.debug.print, whose Io flush path
+// is fairly stack-hungry), so the per-routine stack must be comfortably large.
+// There is no guard page, so an overflow silently corrupts adjacent memory.
 
 pub const RoutineState = enum {
     UNUSED,
@@ -75,6 +78,18 @@ pub const Routines = struct {
         var num: usize = 0;
         for (self.routine_table) |r| {
             if (r.state == .RUNNING) num += 1;
+        }
+        return num;
+    }
+
+    /// Number of routines that still have work to do (spawned-but-not-finished
+    /// and currently-running), excluding the bootstrap slot 0. Used by the
+    /// scheduler as a (best-effort) load metric to spread work across threads.
+    pub fn numActive(self: *const Routines) usize {
+        var num: usize = 0;
+        for (self.routine_table, 0..) |r, idx| {
+            if (idx == 0) continue; // bootstrap slot is always RUNNING
+            if (r.state != .UNUSED) num += 1;
         }
         return num;
     }
